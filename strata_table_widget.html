@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strata table</title>
+<style>
+  :root{--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--field:#cbd5e1;--head:#1e293b;--accent:#4f46e5;--accent-dark:#4338ca;--btn:#ac1f4e;--btn-dark:#8a1840;--zebra:#f1f5f9;--bad:#b91c1c;--badbg:#fee2e2}
+  *{box-sizing:border-box}
+  body{margin:0;padding:2px;font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:transparent}
+  .scroll{overflow-x:auto;border:1px solid var(--field);border-radius:10px;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.08);-webkit-overflow-scrolling:touch}
+  table{border-collapse:separate;border-spacing:0;min-width:1300px;width:100%}
+  th,td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;background:#fff}
+  th{background:var(--head);color:#fff;font-weight:700;text-align:center;font-size:13px;border-right:1px solid #334155}
+  thead th{border-bottom:3px solid var(--accent)}
+  th:last-child{border-right:0}
+  tbody tr:nth-child(even) td{background:var(--zebra)}
+  th:first-child,td:first-child{position:sticky;left:0;z-index:1}
+  td.n{text-align:center;color:var(--muted);width:38px;font-variant-numeric:tabular-nums}
+  th.q{min-width:80px}
+  th.type{min-width:150px} th.gc{min-width:150px} th.cover{min-width:150px} th.fert{min-width:110px}
+  select,input{width:100%;min-height:40px;font:inherit;color:var(--ink);border:1px solid var(--field);border-radius:6px;background:#fff;padding:0 8px}
+  input{text-align:right;font-variant-numeric:tabular-nums}
+  select:disabled{appearance:none;-webkit-appearance:none;cursor:not-allowed;color:#64748b;border:1px dashed #94a3b8;background:repeating-linear-gradient(135deg,#cbd5e1 0 2px,#e2e8f0 2px 9px)}
+  select:focus-visible,input:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,70,229,.25)}
+  button:focus-visible{outline:2px solid var(--btn);outline-offset:2px}
+  td.tot{text-align:right;font-weight:700;min-width:70px;padding-right:10px;font-variant-numeric:tabular-nums}
+  td.x{width:42px;text-align:center}
+  td.x button{min-width:36px;min-height:36px;border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1;border-radius:6px;cursor:pointer}
+  td.x button:hover{color:var(--bad);background:var(--badbg)}
+  tbody tr.bad td{background:var(--badbg)}
+  .bar{display:flex;align-items:center;gap:12px;margin-top:10px}
+  .btn{min-height:40px;padding:0 16px;font:inherit;font-weight:600;color:#fff;background:var(--btn);border:0;border-radius:8px;cursor:pointer}
+  .btn:hover:not(:disabled){background:var(--btn-dark)}
+  .btn:disabled{background:#e2e8f0;color:#94a3b8;cursor:default}
+  #count{color:var(--muted)}
+  #status{margin:8px 2px 0;color:var(--muted);min-height:1.4em}
+  #status.err{color:var(--bad)}
+  #status ul{margin:4px 0 0;padding-left:18px}
+  .preview{margin-top:12px;font-size:12px}
+  .preview pre{max-height:240px;overflow:auto;background:var(--zebra);border:1px solid var(--line);border-radius:6px;padding:8px;white-space:pre-wrap;word-break:break-word}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="scroll">
+    <table>
+      <thead><tr id="head"></tr></thead>
+      <tbody id="body"></tbody>
+    </table>
+  </div>
+  <div class="bar">
+    <button type="button" id="add" class="btn">+ Add row</button>
+    <button type="button" id="remove" class="btn">− Remove row</button>
+    <span id="count"></span>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <details class="preview" id="preview" hidden>
+    <summary>Output preview (shown only when opened outside Jotform)</summary>
+    <pre id="out"></pre>
+  </details>
+</div>
+
+<script src="https://js.jotform.com/JotFormCustomWidget.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------
+     CONFIG
+     ------------------------------------------------------------------ */
+  var ROW_COUNT = 15;       // maximum rows
+  var INITIAL_ROWS = 3;     // rows shown to start with
+  var PEOPLE = ['CREW BOSS','PLANTER 1','PLANTER 2','PLANTER 3','PLANTER 4','PLANTER 5','PLANTER 6','PLANTER 7','PLANTER 8'];
+
+  // What is submitted in Ground Cover when a plant row has no cover selected.
+  // The dropdown's empty option is labelled the same way (see refreshRow).
+  var NO_COVER_VALUE = 'Nil-Cover';
+
+  /* ------------------------------------------------------------------
+     RULES  (spelled the way your backend receives them)
+     Verified against your submission export: Mulch, Jute-Pre-Slit,
+     Jute-Un-Slit, Slashed-Grass, Standing-Water, Uncompact, Semi-Compact,
+     Compact, Hand-Dug and every Type/Size used there.
+     NOT yet seen in an export (hyphenation assumed): Pre-Dug, Rock-Mulch,
+     Deep-Mulch, Geo-Fab, and the Type/Sizes not in your sample.
+     ------------------------------------------------------------------ */
+  var SMALL_GC = ['Uncompact','Semi-Compact','Compact'];
+  var SMALL_COVER = ['Mulch','Rock-Mulch','Deep-Mulch','Jute-Pre-Slit','Jute-Un-Slit','Slashed-Grass','Standing-Water','Geo-Fab'];
+  var SMALL_COVER_LIMITED = ['Mulch','Rock-Mulch','Deep-Mulch','Jute-Un-Slit','Slashed-Grass','Geo-Fab']; // no Jute-Pre-Slit / Standing-Water
+  var LARGE_GC = ['Pre-Dug','Hand-Dug','Compact'];
+  var LARGE_COVER = ['Mulch','Rock-Mulch','Jute-Un-Slit','Slashed-Grass','Geo-Fab'];
+  var FERT = ['Fert'];
+
+  function def(gc, cover, fert, gcRequired, gcDefault) {
+    return { gc: gc, cover: cover, fert: fert, gcRequired: gcRequired !== false, gcDefault: gcDefault || '' };
+  }
+  var small = def(SMALL_GC, SMALL_COVER, FERT);
+  var smallLtd = def(SMALL_GC, SMALL_COVER_LIMITED, FERT);
+  var large = def(LARGE_GC, LARGE_COVER, FERT);
+  var support = def(['Uncompact','Compact'], [], []);
+  var supportU = def(['Uncompact'], [], []);
+  var jute = def(['Uncompact','Compact'], [], [], true, 'Uncompact');   // defaults to Uncompact
+  var plain = def([], [], [], false);
+
+  var GROUPS = [
+    { label: 'Small Plants', items: [
+      ['Viro', small], ['NT', small], ['200cc', small], ['600cc/100mm', small],
+      ['140mm', smallLtd], ['200mm', smallLtd], ['250/300mm', smallLtd] ] },
+    { label: 'Large Plants', items: [
+      ['18/20L', large], ['25/27L', large], ['35L', large], ['40/45L', large],
+      ['50L', large], ['75L', large], ['100L', large], ['200L', large] ] },
+    { label: 'Plant Support', items: [
+      ['1.8m-Stake-With-Fabric-Tie', support], ['2.1m-Stake-With-Fabric-Tie', support],
+      ['Tree-Guard', support], ['Tree-Anchor-Driven-Earth', supportU], ['Tree-Anchor-Deadman', supportU] ] },
+    { label: 'Other Services', items: [
+      ['Jute-Square-370mm', jute], ['Jute-Square-600mm', jute],
+      ['Jute-With-200mm-Pins-m2', jute], ['Jute-With-300mm-Pins-m2', jute],
+      ['Turf-m2', plain], ['2.0m-Coir-Log-With-4-Pegs', plain], ['3.0m-Coir-Log-With-6-Pegs', plain] ] }
+  ];
+
+  var RULES = {};
+  GROUPS.forEach(function (g) { g.items.forEach(function (it) { RULES[it[0]] = it[1]; }); });
+
+  /* ------------------------------------------------------------------
+     STATE + DOM
+     ------------------------------------------------------------------ */
+  var rows = [];
+  var els = [];
+  var showErrors = false;
+  var visible = INITIAL_ROWS;
+  var inJotform = !!window.JFCustomWidget;
+
+  var headEl = document.getElementById('head');
+  var bodyEl = document.getElementById('body');
+  var statusEl = document.getElementById('status');
+
+  function round2(n) { return Math.round(n * 100) / 100; }
+  function fmt(n) { return n ? String(round2(n)) : ''; }
+
+  function th(text, cls) {
+    var e = document.createElement('th');
+    e.textContent = text;
+    if (cls) e.className = cls;
+    headEl.appendChild(e);
+  }
+  th('#');
+  th('Type/Size', 'type'); th('Ground Conditions', 'gc'); th('Ground Cover', 'cover'); th('Fert', 'fert');
+  PEOPLE.forEach(function (p) { th(p + ' Quantity', 'q'); });
+  th('TOTAL', 'q'); th('');
+
+  function makeSelect(label) {
+    var s = document.createElement('select');
+    s.setAttribute('aria-label', label);
+    return s;
+  }
+  function cell(cls) {
+    var td = document.createElement('td');
+    if (cls) td.className = cls;
+    return td;
+  }
+
+  // Fill a <select>. placeholder '' for the empty option label.
+  function fill(sel, options, placeholder, value, disabled) {
+    sel.innerHTML = '';
+    var o = document.createElement('option');
+    o.value = ''; o.textContent = placeholder;
+    sel.appendChild(o);
+    options.forEach(function (v) {
+      var op = document.createElement('option');
+      op.value = v; op.textContent = v;
+      sel.appendChild(op);
+    });
+    sel.value = options.indexOf(value) > -1 ? value : '';
+    sel.disabled = !!disabled;
+  }
+
+  function refreshRow(i) {
+    var r = rows[i], e = els[i], rule = RULES[r.type] || null;
+    if (rule && rule.gcRequired && rule.gc.length === 1 && !r.gc) r.gc = rule.gc[0];
+    if (rule && rule.gcDefault && !r.gc) r.gc = rule.gcDefault;
+    fill(e.gc, rule ? rule.gc : [], rule ? (rule.gc.length ? (rule.gcRequired ? 'Select' : 'Standard rate') : 'n/a') : '', r.gc, !rule || !rule.gc.length);
+    fill(e.cover, rule ? rule.cover : [], rule ? (rule.cover.length ? NO_COVER_VALUE : 'n/a') : '', r.cover, !rule || !rule.cover.length);
+    fill(e.fert, rule ? rule.fert : [], rule ? (rule.fert.length ? 'None' : 'n/a') : '', r.fert, !rule || !rule.fert.length);
+    r.gc = e.gc.value; r.cover = e.cover.value; r.fert = e.fert.value;
+  }
+
+  function buildRow(i) {
+    rows[i] = { type: '', gc: '', cover: '', fert: '', qty: PEOPLE.map(function () { return ''; }) };
+    var tr = document.createElement('tr');
+    var e = { tr: tr, qty: [] };
+
+    var n = cell('n'); n.textContent = i + 1; tr.appendChild(n);
+
+    var tdT = cell(); e.type = makeSelect('Row ' + (i + 1) + ' Type/Size');
+    var blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Select'; e.type.appendChild(blank);
+    GROUPS.forEach(function (g) {
+      var og = document.createElement('optgroup'); og.label = g.label;
+      g.items.forEach(function (it) {
+        var op = document.createElement('option'); op.value = it[0]; op.textContent = it[0]; og.appendChild(op);
+      });
+      e.type.appendChild(og);
+    });
+    tdT.appendChild(e.type); tr.appendChild(tdT);
+
+    e.gc = makeSelect('Row ' + (i + 1) + ' Ground Conditions');
+    e.cover = makeSelect('Row ' + (i + 1) + ' Ground Cover');
+    e.fert = makeSelect('Row ' + (i + 1) + ' Fert');
+    [e.gc, e.cover, e.fert].forEach(function (s) { var td = cell(); td.appendChild(s); tr.appendChild(td); });
+
+    PEOPLE.forEach(function (p, k) {
+      var td = cell(), inp = document.createElement('input');
+      inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal';
+      inp.setAttribute('aria-label', 'Row ' + (i + 1) + ' ' + p + ' Quantity');
+      inp.addEventListener('input', function () { rows[i].qty[k] = inp.value; update(); });
+      e.qty.push(inp); td.appendChild(inp); tr.appendChild(td);
+    });
+
+    e.total = cell('tot'); tr.appendChild(e.total);
+
+    var tdX = cell('x'), btn = document.createElement('button');
+    btn.type = 'button'; btn.textContent = '\u00d7'; btn.setAttribute('aria-label', 'Clear row ' + (i + 1));
+    btn.addEventListener('click', function () { clearRow(i); });
+    tdX.appendChild(btn); tr.appendChild(tdX);
+
+    e.type.addEventListener('change', function () {
+      var r = rows[i]; r.type = e.type.value; r.gc = ''; r.cover = ''; r.fert = '';
+      refreshRow(i); update();
+    });
+    e.gc.addEventListener('change', function () { rows[i].gc = e.gc.value; update(); });
+    e.cover.addEventListener('change', function () { rows[i].cover = e.cover.value; update(); });
+    e.fert.addEventListener('change', function () { rows[i].fert = e.fert.value; update(); });
+
+    els[i] = e;
+    bodyEl.appendChild(tr);
+    refreshRow(i);
+  }
+
+  function clearRow(i) {
+    rows[i] = { type: '', gc: '', cover: '', fert: '', qty: PEOPLE.map(function () { return ''; }) };
+    els[i].type.value = '';
+    els[i].qty.forEach(function (inp) { inp.value = ''; });
+    refreshRow(i);
+    update();
+  }
+
+  for (var i = 0; i < ROW_COUNT; i++) buildRow(i);
+
+  var addBtn = document.getElementById('add');
+  var removeBtn = document.getElementById('remove');
+  var countEl = document.getElementById('count');
+  function applyVisible() {
+    for (var j = 0; j < ROW_COUNT; j++) els[j].tr.hidden = j >= visible;
+    addBtn.disabled = visible >= ROW_COUNT;
+    removeBtn.disabled = visible <= 1;
+    countEl.textContent = visible + ' of ' + ROW_COUNT + ' rows';
+  }
+  addBtn.addEventListener('click', function () {
+    if (visible >= ROW_COUNT) return;
+    visible++;
+    applyVisible();
+    els[visible - 1].type.focus();
+  });
+  removeBtn.addEventListener('click', function () {
+    if (visible <= 1) return;
+    clearRow(visible - 1);   // discard the last row's entries
+    visible--;
+    applyVisible();
+    update();
+  });
+  applyVisible();
+
+  /* ------------------------------------------------------------------
+     LOGIC
+     ------------------------------------------------------------------ */
+  // Zero and blank quantities are ignored. Negatives are an error.
+  function analyse(i) {
+    var r = rows[i], q = [], neg = false, any = false, total = 0;
+    for (var k = 0; k < PEOPLE.length; k++) {
+      var n = parseFloat(r.qty[k]);
+      if (!isFinite(n) || n === 0) { q.push(0); continue; }
+      if (n < 0) { neg = true; q.push(0); continue; }
+      q.push(n); total += n; any = true;
+    }
+    var rule = RULES[r.type] || null, errs = [];
+    var blank = !r.type && !any && !neg;
+    if (!blank) {
+      if (!r.type) errs.push('Select a Type/Size');
+      if (neg) errs.push('Quantities can\u2019t be negative');
+      if (r.type && !any && !neg) errs.push('Enter at least one quantity above 0');
+      if (rule && rule.gcRequired && rule.gc.length && !r.gc) errs.push('Select Ground Conditions');
+    }
+    return { blank: blank, errs: errs, q: q, total: round2(total), rule: rule };
+  }
+
+  function buildOutput() {
+    var out = [], bad = [];
+    for (var i = 0; i < ROW_COUNT; i++) {
+      var a = analyse(i), r = rows[i];
+      if (a.blank) continue;
+      if (a.errs.length) { bad.push({ row: i, errs: a.errs }); continue; }
+      var o = {
+        'Type/Size': r.type,
+        'Ground Conditions': r.gc,
+        'Ground Cover': r.cover || (a.rule && a.rule.cover.length ? NO_COVER_VALUE : ''),
+        'Fert': r.fert
+      };
+      PEOPLE.forEach(function (p, k) { if (a.q[k] > 0) o[p + ' Quantity'] = a.q[k]; });
+      o['TOTAL'] = a.total;
+      out.push(o);
+    }
+    return { rows: out, bad: bad, json: out.length ? JSON.stringify(out) : '' };
+  }
+
+  function update() {
+    for (var i = 0; i < ROW_COUNT; i++) {
+      var a = analyse(i);
+      els[i].total.textContent = fmt(a.total);
+      els[i].tr.className = (showErrors && a.errs.length) ? 'bad' : '';
+    }
+
+    var res = buildOutput();
+    if (showErrors && res.bad.length) {
+      statusEl.className = 'err';
+      statusEl.innerHTML = '';
+      statusEl.appendChild(document.createTextNode('Fix these rows before submitting:'));
+      var ul = document.createElement('ul');
+      res.bad.forEach(function (b) {
+        var li = document.createElement('li');
+        li.textContent = 'Row ' + (b.row + 1) + ': ' + b.errs.join('; ');
+        ul.appendChild(li);
+      });
+      statusEl.appendChild(ul);
+    } else {
+      statusEl.className = '';
+      statusEl.textContent = '';
+    }
+
+    if (inJotform) {
+      try { JFCustomWidget.sendData({ value: res.json }); } catch (e) {}
+    } else {
+      document.getElementById('preview').hidden = false;
+      document.getElementById('out').textContent = res.rows.length ? JSON.stringify(res.rows, null, 2) : '(empty)';
+    }
+  }
+
+  // Restore saved rows (editing a submission)
+  function load(arr) {
+    if (!Array.isArray(arr)) return;
+    visible = Math.min(ROW_COUNT, Math.max(INITIAL_ROWS, arr.length));
+    applyVisible();
+    for (var i = 0; i < ROW_COUNT; i++) {
+      var o = arr[i];
+      rows[i] = { type: '', gc: '', cover: '', fert: '', qty: PEOPLE.map(function () { return ''; }) };
+      if (o && RULES[o['Type/Size']]) {
+        rows[i].type = o['Type/Size'];
+        rows[i].gc = o['Ground Conditions'] || '';
+        rows[i].cover = o['Ground Cover'] || '';
+        rows[i].fert = o['Fert'] || '';
+        PEOPLE.forEach(function (p, k) {
+          var v = o[p + ' Quantity'];
+          rows[i].qty[k] = (v === undefined || v === null) ? '' : String(v);
+        });
+      }
+      els[i].type.value = rows[i].type;
+      refreshRow(i);
+      els[i].qty.forEach(function (inp, k) { inp.value = rows[i].qty[k]; });
+    }
+    update();
+  }
+
+  function resize() {
+    if (!inJotform || !JFCustomWidget.requestFrameResize) return;
+    try { JFCustomWidget.requestFrameResize({ height: document.getElementById('app').offsetHeight + 8 }); } catch (e) {}
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(document.getElementById('app'));
+
+  update();
+
+  /* ------------------------------------------------------------------
+     JOTFORM WIRING
+     ------------------------------------------------------------------ */
+  if (inJotform) {
+    JFCustomWidget.subscribe('ready', function (d) {
+      resize();
+      try { if (d && d.value) load(JSON.parse(d.value)); } catch (e) {}
+
+      JFCustomWidget.subscribe('submit', function () {
+        showErrors = true;
+        update();
+        var res = buildOutput();
+        var ok = res.bad.length === 0;
+        JFCustomWidget.sendSubmit({ valid: ok, value: res.json });
+        if (!ok) {
+          var first = els[res.bad[0].row].tr;
+          if (first.scrollIntoView) first.scrollIntoView({ block: 'center' });
+        }
+      });
+    });
+  }
+})();
+</script>
+</body>
+</html>
