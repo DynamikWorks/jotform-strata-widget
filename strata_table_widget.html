@@ -8,17 +8,17 @@
   :root{--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--field:#cbd5e1;--head:#1e293b;--accent:#4f46e5;--accent-dark:#4338ca;--btn:#ac1f4e;--btn-dark:#8a1840;--zebra:#f1f5f9;--bad:#b91c1c;--badbg:#fee2e2}
   *{box-sizing:border-box}
   body{margin:0;padding:2px;font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:transparent}
-  .scroll{overflow-x:auto;border:1px solid var(--field);border-radius:10px;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.08);-webkit-overflow-scrolling:touch}
-  table{border-collapse:separate;border-spacing:0;min-width:1300px;width:100%}
-  th,td{padding:6px;border-bottom:1px solid var(--line);vertical-align:middle;background:#fff}
-  th{background:var(--head);color:#fff;font-weight:700;text-align:center;font-size:13px;border-right:1px solid #334155}
+  .scroll{overflow-x:auto;border:1px solid var(--field);border-radius:10px;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.08);-webkit-overflow-scrolling:touch;width:100%}
+  table{border-collapse:separate;border-spacing:0;width:100%;min-width:0;table-layout:auto}
+  th,td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle;background:#fff}
+  th{background:var(--head);color:#fff;font-weight:700;text-align:center;font-size:12.5px;border-right:1px solid #334155}
   thead th{border-bottom:3px solid var(--accent)}
   th:last-child{border-right:0}
   tbody tr:nth-child(even) td{background:var(--zebra)}
   th:first-child,td:first-child{position:sticky;left:0;z-index:1}
-  td.n{text-align:center;color:var(--muted);width:38px;font-variant-numeric:tabular-nums}
-  th.q{min-width:80px}
-  th.type{min-width:150px} th.gc{min-width:150px} th.cover{min-width:150px} th.fert{min-width:110px}
+  td.n{text-align:center;color:var(--muted);width:36px;font-variant-numeric:tabular-nums}
+  th.q{min-width:68px}
+  th.type{min-width:130px} th.gc{min-width:130px} th.cover{min-width:130px} th.fert{min-width:90px}
   select,input{width:100%;min-height:40px;font:inherit;color:var(--ink);border:1px solid var(--field);border-radius:6px;background:#fff;padding:0 8px}
   input{text-align:right;font-variant-numeric:tabular-nums}
   select:disabled{appearance:none;-webkit-appearance:none;cursor:not-allowed;color:#64748b;border:1px dashed #94a3b8;background:repeating-linear-gradient(135deg,#cbd5e1 0 2px,#e2e8f0 2px 9px)}
